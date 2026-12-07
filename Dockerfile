@@ -1,77 +1,93 @@
-FROM --platform=linux/amd64 instructure/ruby-passenger:3.3
-ARG DEV_BUILD='false'
-ENV APP_HOME /usr/src/app/
+ARG RUBY_VERSION=3.4
+
+FROM --platform=linux/amd64 instructure/ruby-passenger:${RUBY_VERSION}-resolute
+
+LABEL maintainer="Instructure"
+
+ARG DEV_BUILD=false
+ARG POSTGRES_CLIENT=18
+ARG BUNDLER_VERSION=2.4.16
+ARG GECKODRIVER_VERSION=0.36.0
 
 USER root
-RUN echo "deb https://apt-archive.postgresql.org/pub/repos/apt/ $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
-  && curl --silent https://www.postgresql.org/media/keys/ACCC4CF8.asc | apt-key add - \
-  && apt-get update -y \
-  && apt-get install -y \
-  mariadb-client-10.3 \
-  postgresql-client-13 \
-  nodejs \
-  && ([ "$DEV_BUILD" = 'true' ] \
-  && apt-get install -y \
-  libqt4-dev \
-  libqtwebkit-dev \
-  || true ) \
-  && apt-get clean \
-  && rm -rf \
-  /tmp/* \
-  /var/lib/apt/lists/* \
-  /var/tmp/*
 
-RUN if [ "$DEV_BUILD" = 'true' ]; then apt-get update && apt-get install -y xvfb; fi
+# Install common build dependencies.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential \
+        bzip2 \
+        ca-certificates \
+        curl \
+        git \
+        gpg \
+        libxml2-dev \
+        libxslt1-dev \
+        nodejs \
+        patch \
+        wget \
+        xz-utils \
+        zlib1g-dev \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# Install Firefox
-RUN apt-get update -y && apt-get install -y firefox && rm -rf /var/lib/apt/lists/*
+# Add the official PostgreSQL PGDG repository and install PostgreSQL 18 client.
+RUN install -d /usr/share/postgresql-common/pgdg \
+    && curl --fail --silent --show-error \
+        -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+        https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && . /etc/os-release \
+    && printf '%s\n' \
+        "Types: deb" \
+        "URIs: https://apt.postgresql.org/pub/repos/apt" \
+        "Suites: ${VERSION_CODENAME}-pgdg" \
+        "Components: main" \
+        "Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc" \
+        > /etc/apt/sources.list.d/pgdg.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        postgresql-client-${POSTGRES_CLIENT} \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-RUN apt-get update && apt-get install wget && \
-  wget -q https://github.com/mozilla/geckodriver/releases/download/v0.17.0/geckodriver-v0.17.0-linux64.tar.gz \
-  && tar -zxvf geckodriver-v0.17.0-linux64.tar.gz \
-  && chmod +x geckodriver \
-  && mv geckodriver /usr/local/bin/geckodriver \
-  && rm geckodriver-v0.17.0-linux64.tar.gz
+# Browser packages are installed only in development/test images.
+RUN if [ "${DEV_BUILD}" = "true" ]; then \
+        apt-get update \
+        && apt-get install -y --no-install-recommends \
+            firefox \
+            xvfb \
+        && wget -q \
+            "https://github.com/mozilla/geckodriver/releases/download/v${GECKODRIVER_VERSION}/geckodriver-v${GECKODRIVER_VERSION}-linux64.tar.gz" \
+            -O /tmp/geckodriver.tar.gz \
+        && tar -xzf /tmp/geckodriver.tar.gz -C /usr/local/bin \
+        && chmod +x /usr/local/bin/geckodriver \
+        && rm -f /tmp/geckodriver.tar.gz \
+        && echo "docker ALL=(ALL) NOPASSWD: SETENV: /usr/sbin/update-ca-certificates" \
+            >> /etc/sudoers \
+        && apt-get clean \
+        && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*; \
+    fi
 
-COPY config/nginx/location.conf /usr/src/nginx/location.d/location.conf
+COPY config/nginx/location.conf \
+    /usr/src/nginx/location.d/location.conf
 
-# Allow certificate updates in dev
-RUN if [ "$DEV_BUILD" = 'true' ]; then \
-  echo 'docker ALL=(ALL) NOPASSWD: SETENV: /usr/sbin/update-ca-certificates' >> /etc/sudoers; \
-  fi
-
-RUN sed -i 's|http://us-east-1.ec2.archive.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list \
-  && apt-get clean \
-  && rm -rf /var/lib/apt/lists/* \
-  && apt-get update -y \
-  && apt-get install -y --fix-missing \
-  build-essential \
-  g++ \
-  libxml2-dev \
-  libxslt1-dev \
-  zlib1g-dev \
-  patch \
-  git \
-  bzip2 \
-  xz-utils \
-  phantomjs \
-  && apt-get clean \
-  && rm -rf /var/lib/apt/lists/*
+WORKDIR /usr/src/app
 
 USER docker
 
-COPY --chown=docker:docker Gemfile Gemfile.lock $APP_HOME
+# Copy dependency files first to preserve the Docker build cache.
+COPY --chown=docker:docker Gemfile Gemfile.lock ./
 
-RUN gem install bundler -v 2.4.16
+RUN gem install bundler --version "${BUNDLER_VERSION}" \
+    && bundle lock --add-platform ruby \
+    && bundle lock --add-platform x86_64-linux \
+    && bundle config set build.nokogiri --use-system-libraries \
+    && if [ "${DEV_BUILD}" = "false" ]; then \
+        bundle config set without "development test"; \
+    else \
+        bundle config unset without || true; \
+    fi \
+    && bundle install --jobs 8 --retry 3
 
-RUN bundle lock --add-platform ruby
-RUN bundle lock --add-platform x86_64-linux
-
-RUN bundle config build.nokogiri --use-system-libraries
-RUN bundle config build.phantomjs --use-system-libraries
-
-RUN if [ "$DEV_BUILD" = 'false' ]; then BUNDLER_ARGS='--without development test'; fi; \
-  bundle install --jobs 8 $BUNDLER_ARGS
+COPY --chown=docker:docker . .
 
 RUN mkdir -p tmp
-COPY --chown=docker:docker . $APP_HOME
