@@ -27,8 +27,6 @@ gem "nokogiri", ">= 1.18.3"
 gem "rack", "~> 2.1"
 gem "rails", "7.0.7"
 
-gem "thin", "~> 1.7.0"
-
 gem "csv"
 gem "mutex_m"
 
