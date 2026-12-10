@@ -19,15 +19,18 @@
 
 source "https://rubygems.org"
 
-gem 'logger'
-gem 'nokogiri', '>= 1.18.3'
 gem "bootsnap", "~> 1.0", require: false
 gem "bundler", ">= 2.4.16"
+gem "concurrent-ruby", "= 1.3.4"
+gem "logger"
+gem "nokogiri", ">= 1.18.3"
 gem "rack", "~> 2.1"
 gem "rails", "7.0.7"
-gem "concurrent-ruby", "= 1.3.4"
 
 gem "thin", "~> 1.7.0"
+
+gem "csv"
+gem "mutex_m"
 
 gem "canvas_oauth_engine", "~> 2.4.0", require: "canvas_oauth"
 gem "httparty", "~> 0.17.0"
@@ -35,11 +38,11 @@ gem "ims-lti", "~> 1.0", require: "ims"
 gem "lti_provider_engine", "~> 1.2.3", require: "lti_provider"
 
 gem "aws-sdk-s3", "~> 1.0"
+gem "inst-jobs"
 gem "redis", "~> 5.0"
 gem "redlock", "~> 2.0"
 gem "sinatra"
 gem "sinatra-contrib", require: false
-gem "inst-jobs"
 
 # gem "inst-jobs-statsd"
 gem "chronic", "~> 0.10"
