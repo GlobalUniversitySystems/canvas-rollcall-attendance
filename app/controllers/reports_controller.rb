@@ -25,28 +25,49 @@ class ReportsController < ApplicationController
   before_action :load_user
 
   def new
-    @report.email = @user['primary_email'] if @user
+    @report.email = @user["primary_email"] if @user
 
     render @report.type
   end
 
   def create
+    Rails.logger.error "=== REPORT CREATE START ==="
+    Rails.logger.error "params: #{params.inspect}"
+
     if @report.valid?
+      Rails.logger.error "report valid"
+
       if is_cached?(report_redis_key)
-        flash.now[:notice] = 'Your report is already being processed.'
+        Rails.logger.error "report already cached"
+        flash.now[:notice] = "Your report is already being processed."
       else
-        cache_value(report_redis_key, 10, true)
-        @report.generate
-        flash.now[:notice] = 'Thank you, your report should arrive in your inbox shortly.'
+        Rails.logger.error "calling generate"
+
+        begin
+          cache_value(report_redis_key, 10, true)
+          @report.generate
+          Rails.logger.error "generate completed"
+
+          flash.now[:notice] = "Thank you, your report should arrive in your inbox shortly."
+        rescue StandardError => e
+          Rails.logger.error "EXCEPTION: #{e.class}"
+          Rails.logger.error e.message
+          Rails.logger.error e.backtrace.join("\n")
+          raise
+        end
       end
     else
-      flash.now[:error] = 'Please double-check the marked report fields.'
+      Rails.logger.error "report invalid"
+      Rails.logger.error @report.errors.full_messages.inspect
+
+      flash.now[:error] = "Please double-check the marked report fields."
     end
 
     render @report.type
   end
 
   private
+
   def load_course_or_account
     if @report.course_id.present?
       @course = load_and_authorize_course(@report.course_id.to_i, tool_consumer_instance_guid)
@@ -71,8 +92,14 @@ class ReportsController < ApplicationController
     params[:report] ||= {}
     params[:report][:course_id]  ||= params[:course_id].to_i if params[:course_id].present?
     params[:report][:account_id] ||= params[:account_id].to_i if params[:account_id].present?
-    params[:report][:start_date] = Chronic.parse(params[:report][:start_date]).to_date if params[:report][:start_date].present?
-    params[:report][:end_date] = Chronic.parse(params[:report][:end_date]).to_date if params[:report][:end_date].present?
+    if params[:report][:start_date].present?
+      params[:report][:start_date] =
+        Chronic.parse(params[:report][:start_date]).to_date
+    end
+    if params[:report][:end_date].present?
+      params[:report][:end_date] =
+        Chronic.parse(params[:report][:end_date]).to_date
+    end
     params[:report][:tool_consumer_instance_guid] = tool_consumer_instance_guid
     @report = Report.new(params[:report])
     @report.canvas_url = canvas_url
@@ -81,22 +108,22 @@ class ReportsController < ApplicationController
 
   def report_redis_key
     redis_cache_key(@report.tool_consumer_instance_guid,
-              :report,
-              @report.user_id,
-              @report.email,
-              @report.start_date,
-              @report.end_date)
+                    :report,
+                    @report.user_id,
+                    @report.email,
+                    @report.start_date,
+                    @report.end_date)
   end
 
   def get_account(account_id)
     key = redis_cache_key(tool_consumer_instance_guid, :account, account_id)
-    request = lambda { canvas.get_account(account_id) }
+    request = -> { canvas.get_account(account_id) }
     redis_cache_response key, request
   end
 
   def get_subaccounts(account_id)
     key = redis_cache_key(tool_consumer_instance_guid, :subaccount, account_id)
-    request = lambda { canvas.get_account_sub_accounts(account_id) }
-    redis_cache_response(key, request, "[]").map{|a| a['id']}
+    request = -> { canvas.get_account_sub_accounts(account_id) }
+    redis_cache_response(key, request, "[]").map { |a| a["id"] }
   end
 end
