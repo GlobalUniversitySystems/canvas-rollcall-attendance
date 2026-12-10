@@ -17,7 +17,10 @@
 
 path = File.join(Rails.root, 'config', 'mail.yml')
 if File.exist?(path)
-  mail_config = YAML.load_file(path)[Rails.env].deep_symbolize_keys
+  mail_config = YAML.load(
+    ERB.new(File.read(path)).result,
+    aliases: true
+  )[Rails.env].deep_symbolize_keys
   smtp_settings = mail_config[:smtp]
   default_options = mail_config[:default_options]
 else
@@ -49,4 +52,4 @@ if smtp_settings.present?
   ActionMailer::Base.delivery_method = :smtp
 end
 
-ActionMailer::Base.default_options = { from: default_options[:outgoing_address] || "Roll Call <notifications@instructure.com>" }
+ActionMailer::Base.default_options = { from: default_options&.dig(:outgoing_address) || "Roll Call <notifications@instructure.com>" }
