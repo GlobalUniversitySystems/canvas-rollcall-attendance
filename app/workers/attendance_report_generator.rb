@@ -16,7 +16,6 @@
 # with this program. If not, see <http://www.gnu.org/licenses/>.
 
 class AttendanceReportGenerator
-  
   def initialize(params)
     @params = params.with_indifferent_access
 
@@ -31,7 +30,7 @@ class AttendanceReportGenerator
       url = AttendanceReportUploader.s3_url(filename, csv_string)
     rescue AttendanceReport::SisFilterNotFound => e
       message = e.message
-    rescue => e
+    rescue StandardError => e
       Rails.logger.error "Exception: #{e.class.name} - #{e.message}"
       notify_user_of_error(@params[:email], e.inspect)
       raise e
@@ -50,30 +49,25 @@ class AttendanceReportGenerator
 
   def send_report(email, url, message)
     ReportMailer.attendance_report(email, url, message).deliver_now
-    EmailLog.create(
-      to: email,
-      subject: "attendance_report",
-      body: "url: #{url}, message: #{message}",
-      sent_at: Time.current
-    )
   end
-  
+
   private
+
   def check_params!
-    required = [:user_id, :canvas_url, :email]
+    required = %i[user_id canvas_url email]
     required.each do |key|
       if @params[key].blank?
-        notify_user_of_error(@params[:email] , "Required field #{key} is blank - unable to generate Attendance Report")
+        notify_user_of_error(@params[:email], "Required field #{key} is blank - unable to generate Attendance Report")
         raise "Required field #{key} is blank - unable to generate Attendance Report"
       end
     end
   end
 
-  def notify_user_of_error(email, e = '')
-    unless email.blank?
-      error_message = "There was a problem generating your report. We have been notified of this issue and apologize for the inconvenience."
-      error_message += e
-      ReportMailer.attendance_report(email, nil, error_message).deliver_now
-    end
+  def notify_user_of_error(email, e = "")
+    return if email.blank?
+
+    error_message = "There was a problem generating your report. We have been notified of this issue and apologize for the inconvenience."
+    error_message += e
+    ReportMailer.attendance_report(email, nil, error_message).deliver_now
   end
 end
