@@ -31,35 +31,15 @@ class ReportsController < ApplicationController
   end
 
   def create
-    Rails.logger.error "=== REPORT CREATE START ==="
-    Rails.logger.error "params: #{params.inspect}"
-
     if @report.valid?
-      Rails.logger.error "report valid"
-
       if is_cached?(report_redis_key)
-        Rails.logger.error "report already cached"
         flash.now[:notice] = "Your report is already being processed."
       else
-        Rails.logger.error "calling generate"
-
-        begin
-          cache_value(report_redis_key, 10, true)
-          @report.generate
-          Rails.logger.error "generate completed"
-
-          flash.now[:notice] = "Thank you, your report should arrive in your inbox shortly."
-        rescue StandardError => e
-          Rails.logger.error "EXCEPTION: #{e.class}"
-          Rails.logger.error e.message
-          Rails.logger.error e.backtrace.join("\n")
-          raise
-        end
+        cache_value(report_redis_key, 10, true)
+        @report.generate
+        flash.now[:notice] = "Thank you, your report should arrive in your inbox shortly."
       end
     else
-      Rails.logger.error "report invalid"
-      Rails.logger.error @report.errors.full_messages.inspect
-
       flash.now[:error] = "Please double-check the marked report fields."
     end
 
