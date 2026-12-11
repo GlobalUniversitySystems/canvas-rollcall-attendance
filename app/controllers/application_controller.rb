@@ -25,37 +25,37 @@ class ApplicationController < ActionController::Base
 
   protect_from_forgery with: :exception
 
+  rescue_from StandardError, with: :record_error_report
+
   def can_admin_report
     valid_roles = [
-      'urn:lti:instrole:ims/lis/Administrator', # school admin
-      'urn:lti:sysrole:ims/lis/SysAdmin' # site admin
+      "urn:lti:instrole:ims/lis/Administrator", # school admin
+      "urn:lti:sysrole:ims/lis/SysAdmin" # site admin
     ]
-    if (valid_roles & user_roles.split(',')).blank?
-      render plain: "You do not have permission to launch this tool.", status: :unauthorized
-    end
+    return if (valid_roles & user_roles.split(",")).present?
+
+    render plain: "You do not have permission to launch this tool.", status: :unauthorized
   end
 
   def can_grade
     valid_roles = [
-      'urn:lti:role:ims/lis/Instructor', # course teacher
-      'urn:lti:role:ims/lis/TeachingAssistant', # course ta
-      'urn:lti:instrole:ims/lis/Administrator', # school admin
-      'urn:lti:sysrole:ims/lis/SysAdmin' # site admin
+      "urn:lti:role:ims/lis/Instructor", # course teacher
+      "urn:lti:role:ims/lis/TeachingAssistant", # course ta
+      "urn:lti:instrole:ims/lis/Administrator", # school admin
+      "urn:lti:sysrole:ims/lis/SysAdmin" # site admin
     ]
-    if (valid_roles & user_roles.split(',')).blank?
-      render plain: "You do not have permission to launch this tool.", status: :unauthorized
-    end
+    return if (valid_roles & user_roles.split(",")).present?
+
+    render plain: "You do not have permission to launch this tool.", status: :unauthorized
   end
 
   def student_launch?
-    user_roles.split(',').include? 'urn:lti:role:ims/lis/Learner'
+    user_roles.split(",").include? "urn:lti:role:ims/lis/Learner"
   end
 
   def jwt_token
-    unless @jwt_token
-      if match = request.headers['Authorization'].try(:match, /^.+ (.+)$/)
-        @jwt_token = match[1]
-      end
+    if !@jwt_token && (match = request.headers["Authorization"].try(:match, /^.+ (.+)$/))
+      @jwt_token = match[1]
     end
     @jwt_token
   end
@@ -78,13 +78,13 @@ class ApplicationController < ActionController::Base
   def populate_jwt_token
     # TODO: Make this truly sessionless
     @jwt_token ||= encode_jwt({
-      exp: (24.hours.from_now.to_i), # 1 day token expiration
-      canvas_url: session[:canvas_url],
-      course_id: session[:course_id],
-      user_id: session[:user_id],
-      tool_consumer_instance_guid: session[:tool_consumer_instance_guid],
-      user_roles: session[:user_roles]
-    })
+                                exp: 24.hours.from_now.to_i, # 1 day token expiration
+                                canvas_url: session[:canvas_url],
+                                course_id: session[:course_id],
+                                user_id: session[:user_id],
+                                tool_consumer_instance_guid: session[:tool_consumer_instance_guid],
+                                user_roles: session[:user_roles]
+                              })
   end
 
   def jwt_session
@@ -92,14 +92,22 @@ class ApplicationController < ActionController::Base
   end
 
   def session
-    if jwt_session.present?
-      jwt_session
-    else
-      super
-    end
+    jwt_session.presence || super
   end
 
   def launch_url
     lti_provider.lti_launch_url
+  end
+
+  private
+
+  def record_error_report(error)
+    status = ActionDispatch::ExceptionWrapper.status_code_for_exception(error.class.name)
+    if status >= 500
+      ErrorReport.record(error,
+                         category: "#{controller_name}##{action_name}",
+                         request_id: request.request_id)
+    end
+    raise error # unchanged behaviour: Rails still returns the 500
   end
 end
