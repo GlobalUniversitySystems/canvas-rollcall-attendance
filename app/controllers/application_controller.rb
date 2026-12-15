@@ -16,6 +16,8 @@
 # with this program. If not, see <http://www.gnu.org/licenses/>.
 
 class ApplicationController < ActionController::Base
+  rescue_from StandardError, with: :record_error_report
+
   include LtiProvider::LtiApplication
   include CanvasOauth::CanvasApplication
 
@@ -24,8 +26,6 @@ class ApplicationController < ActionController::Base
   include Pagination
 
   protect_from_forgery with: :exception
-
-  rescue_from StandardError, with: :record_error_report
 
   def can_admin_report
     valid_roles = [
